@@ -41,11 +41,7 @@ function listFiles(dir: string): string[] {
   return found.sort();
 }
 
-// The gate, v1: every check in one function. Throws on the first failure.
-function check_gate(): void {
-  const gameDir = join(REPO_ROOT, 'game');
-  const shotsDir = join(REPO_ROOT, 'screenshots');
-
+function validateGameDir(gameDir: string): void {
   if (!existsSync(gameDir) || !statSync(gameDir).isDirectory()) {
     throw new Error('gate: game/ is missing or is not a directory');
   }
@@ -56,7 +52,6 @@ function check_gate(): void {
   if (statSync(indexHtml).size > 1024 * 1024) {
     throw new Error('gate: game/index.html is over 1 MiB');
   }
-
   const gameFiles = listFiles(gameDir);
   if (gameFiles.length > 993) {
     throw new Error(`gate: game/ holds ${gameFiles.length} files, over the 993 cap`);
@@ -72,7 +67,9 @@ function check_gate(): void {
   if (gameBytes > 48 * 1024 * 1024) {
     throw new Error(`gate: game/ is ${gameBytes} bytes, over the 48 MiB cap`);
   }
+}
 
+function validateScreenshots(shotsDir: string): string[] {
   if (!existsSync(shotsDir) || !statSync(shotsDir).isDirectory()) {
     throw new Error('gate: screenshots/ is missing or is not a directory');
   }
@@ -97,10 +94,22 @@ function check_gate(): void {
     const isJpeg = magic[0] === 0xff && magic[1] === 0xd8 && magic[2] === 0xff;
     if (!isPng && !isJpeg) throw new Error(`gate: screenshot ${name} is neither PNG nor JPEG`);
   }
+  return shots;
+}
+
+// Every check the entry must pass, in one place. Throws on the first failure.
+function validate(): string[] {
+  validateGameDir(join(REPO_ROOT, 'game'));
+  return validateScreenshots(join(REPO_ROOT, 'screenshots'));
+}
+
+// The gate: all checks live in validate(); this is the single entry point.
+function check_gate(): string[] {
+  return validate();
 }
 
 function main(): void {
-  check_gate();
+  const shotNames = check_gate();
   mkdirSync(OUTPUT_DIR, { recursive: true });
   cpSync(join(REPO_ROOT, 'game'), join(OUTPUT_DIR, 'game'), { recursive: true });
   cpSync(join(REPO_ROOT, 'screenshots'), join(OUTPUT_DIR, 'screenshots'), { recursive: true });
@@ -111,9 +120,8 @@ function main(): void {
   if (sha256(written) !== sha256(dossier)) {
     throw new Error('gate: dossier.json read-back does not match what buildDossier wrote');
   }
-  const shots = readdirSync(join(OUTPUT_DIR, 'screenshots')).filter((n) => !n.startsWith('.')).sort();
   console.log(`rooftop-garden: wrote ${join(OUTPUT_DIR, 'dossier.json')} (${dossier.length} bytes, sha256 ${sha256(dossier)})`);
-  console.log(`rooftop-garden: game/ + ${shots.length} screenshots (${shots.join(', ')}) copied to ${OUTPUT_DIR}`);
+  console.log(`rooftop-garden: game/ + ${shotNames.length} screenshots (${shotNames.join(', ')}) copied to ${OUTPUT_DIR}`);
 }
 
 main();
